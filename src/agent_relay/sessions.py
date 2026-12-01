@@ -15,6 +15,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 PROMPT_FILE = "prompt.md"
+TRANSCRIPT_FILE = "transcript.jsonl"  # a copy of the agent's conversation, updated when it finishes
 # Always passed, whatever config.json says: nobody is there to answer these prompts.
 FIXED_ARGS: dict[str, tuple[str, ...]] = {
     "codex": ("-c", "check_for_update_on_startup=false"),
@@ -156,13 +157,13 @@ def open_in_new_terminal(folder: Path, cmd: list[str]) -> subprocess.Popen[bytes
 
 
 def list_files(folder: Path, limit: int) -> tuple[list[str], int]:
-    """Up to `limit` files the session left behind (not prompt.md or hidden
-    folders like .claude), and how many more there were."""
+    """Up to `limit` files the session left behind (not prompt.md, the
+    transcript or hidden folders like .claude), and how many more there were."""
     files = sorted(
         str(rel)
         for p in folder.rglob("*")
         if p.is_file()
-        and (rel := p.relative_to(folder)).name != PROMPT_FILE
+        and (rel := p.relative_to(folder)).name not in (PROMPT_FILE, TRANSCRIPT_FILE)
         and not any(part.startswith(".") for part in rel.parts)
     )
     return files[:limit], max(0, len(files) - limit)
@@ -171,7 +172,7 @@ def list_files(folder: Path, limit: int) -> tuple[list[str], int]:
 def nothing_created(folder: Path) -> bool:
     """True if the session folder holds only what AgentRelay put there."""
     try:
-        return all(p.name in (PROMPT_FILE, RELAY_DIR) for p in folder.iterdir())
+        return all(p.name in (PROMPT_FILE, TRANSCRIPT_FILE, RELAY_DIR) for p in folder.iterdir())
     except OSError:
         return False
 

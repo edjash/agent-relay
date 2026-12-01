@@ -710,3 +710,39 @@ def test_profiles_from_config_json_are_the_subject_words(harness: Harness) -> No
     harness.mailbox.add("agent: help", "")
     harness.cycle()
     assert "Agents (from config.json): 'opus:'." in harness.full_replies[-1]
+
+
+def test_the_transcript_is_copied_into_the_session_folder(harness: Harness, tmp_path: Path) -> None:
+    transcript = tmp_path / "conversation.jsonl"
+    transcript.write_text('{"turn": 1}\n')
+    harness.mailbox.add("claude: write it", "please")
+    harness.cycle()
+    r = harness.relay.running
+    assert r is not None
+    (r.folder / "report.md").write_text("x")
+    harness.launcher.agent_finishes("Done", transcript_path=str(transcript))
+    harness.cycle()
+    copy = r.folder / "transcript.jsonl"
+    assert copy.read_text() == '{"turn": 1}\n'
+    files = harness.full_replies[-1].split("Files in")[1]
+    assert "report.md" in files and "transcript.jsonl" not in files  # not the agent's work
+
+    transcript.write_text('{"turn": 1}\n{"turn": 2}\n')  # a follow-up, then closed by hand
+    harness.launcher.end_session()
+    harness.cycle()
+    assert copy.read_text().count("turn") == 2
+
+
+def test_a_session_with_only_a_transcript_still_counts_as_empty(harness: Harness, tmp_path: Path) -> None:
+    transcript = tmp_path / "conversation.jsonl"
+    transcript.write_text("{}\n")
+    harness.mailbox.add("claude: question", "what is 2+2?")
+    harness.cycle()
+    r = harness.relay.running
+    assert r is not None
+    harness.launcher.agent_finishes("4", transcript_path=str(transcript))
+    harness.cycle()
+    assert harness.full_replies[-1].endswith("No files were created.")
+    harness.launcher.end_session()
+    harness.cycle()
+    assert not r.folder.exists()

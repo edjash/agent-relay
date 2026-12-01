@@ -30,6 +30,7 @@ from agent_relay.sessions import (
     RELAY_DIR,
     STARTED_MARKER,
     STOP_FILE,
+    TRANSCRIPT_FILE,
     Launcher,
     build_command,
     hook_args,
@@ -163,6 +164,18 @@ class RunningSession:
         except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
+
+
+def copy_transcript(folder: Path, stop: dict[str, object]) -> None:
+    """Copy the agent's conversation (the file its "finished turn" hook names)
+    into the session folder, so it's kept with the work."""
+    source = stop.get("transcript_path")
+    if not isinstance(source, str) or not source:
+        return
+    try:
+        shutil.copy(source, folder / TRANSCRIPT_FILE)
+    except OSError as e:
+        log.warning("  Couldn't copy the transcript: %s", e)
 
 
 def duration(seconds: float) -> str:
@@ -573,6 +586,7 @@ class Relay:
             return
         took = duration(time.time() - r.started)
         r.done_at = stopped_at
+        copy_transcript(r.folder, stop)
         if self.state.queue:  # the next task is waiting for it
             log.info("  %s finished after %s; closing it", r.task.tool, took)
             self._set_phase(r, "finished")
@@ -642,6 +656,7 @@ class Relay:
         self.running = None
         self.state.listener["running"] = None
         self.state.save()
+        copy_transcript(r.folder, r.read_stop())  # it may have gone on after the last finish
         self._reply_closed(r)
         self._remove_if_empty(r)
 
